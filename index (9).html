@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bio-Analysis HUD v3.0</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- FONTS -->
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Rajdhani:wght@500;700;900&display=swap');
+        
+        body { 
+            font-family: 'Inter', sans-serif;
+            background-color: #020617; /* Slate 950 */
+            color: #e2e8f0; 
+            overflow: hidden; 
+            background-image: 
+                radial-gradient(circle at 50% 50%, rgba(6, 182, 212, 0.05) 0%, transparent 50%),
+                linear-gradient(rgba(15, 23, 42, 0.95), rgba(15, 23, 42, 0.95));
+        }
+
+        .font-hud { font-family: 'Rajdhani', sans-serif; }
+
+        /* HUD PANELS */
+        .hud-panel {
+            background: rgba(15, 23, 42, 0.7);
+            border: 1px solid #1e293b;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(8px);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+        .hud-panel::before {
+            content: ''; position: absolute; top: -1px; left: -1px; width: 15px; height: 15px;
+            border-top: 2px solid #06b6d4; border-left: 2px solid #06b6d4;
+        }
+        .hud-panel::after {
+            content: ''; position: absolute; bottom: -1px; right: -1px; width: 15px; height: 15px;
+            border-bottom: 2px solid #06b6d4; border-right: 2px solid #06b6d4;
+        }
+
+        /* NAVIGATION BUTTONS */
+        .nav-btn {
+            padding: 14px; margin-bottom: 6px;
+            background: rgba(30, 41, 59, 0.4);
+            border-left: 4px solid #475569;
+            transition: all 0.2s; cursor: pointer;
+        }
+        .nav-btn:hover { background: rgba(6, 182, 212, 0.1); border-left-color: #22d3ee; padding-left: 18px; }
+        .nav-btn.active {
+            background: linear-gradient(90deg, rgba(6, 182, 212, 0.2), transparent);
+            border-left-color: #06b6d4; box-shadow: 0 0 15px rgba(6, 182, 212, 0.2);
+        }
+        .nav-btn.active .btn-text { color: #22d3ee; text-shadow: 0 0 8px rgba(34, 211, 238, 0.6); }
+
+        /* SKILL TREE NODES */
+        .skill-node {
+            background: #0f172a; border: 2px solid #334155; border-radius: 6px;
+            padding: 8px; text-align: center; cursor: pointer; transition: all 0.3s;
+            position: relative; z-index: 10;
+        }
+        .skill-node:hover { transform: scale(1.05); border-color: #22d3ee; box-shadow: 0 0 15px rgba(6, 182, 212, 0.5); z-index: 20; }
+        
+        .node-root { border-color: #06b6d4; background: rgba(6, 182, 212, 0.1); }
+        .node-pathology { border-color: #3b82f6; background: rgba(59, 130, 246, 0.1); }
+        .node-mech-injury { border-color: #a855f7; background: rgba(168, 85, 247, 0.1); } /* Purple */
+        .node-mech-synth { border-color: #f97316; background: rgba(249, 115, 22, 0.1); } /* Orange */
+        .node-mech-excrete { border-color: #eab308; background: rgba(234, 179, 8, 0.1); } /* Yellow */
+
+        .node-lab-high { border-color: #ef4444; color: #fca5a5; background: rgba(239, 68, 68, 0.1); }
+        .node-lab-norm { border-color: #10b981; color: #6ee7b7; background: rgba(16, 185, 129, 0.1); }
+
+        /* CONNECTORS */
+        .connector-line { background: #475569; position: absolute; z-index: 0; }
+        
+        /* SCROLLBAR */
+        .custom-scroll { overflow-y: auto; }
+        .custom-scroll::-webkit-scrollbar { width: 8px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #020617; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+        .custom-scroll::-webkit-scrollbar-thumb:hover { background: #06b6d4; }
+    </style>
+</head>
+<body class="h-screen flex flex-col">
+
+    <!-- HEADER -->
+    <header class="h-16 bg-slate-900 border-b border-slate-700 flex items-center justify-between px-6 shrink-0 z-50">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded border border-cyan-500 flex items-center justify-center bg-cyan-500/10 shadow-[0_0_10px_rgba(6,182,212,0.3)]">
+                <span class="text-xl animate-pulse">🧬</span>
+            </div>
+            <div>
+                <div class="font-hud font-bold text-[10px] text-cyan-400 tracking-[0.2em]">SUBJECT: 58-M</div>
+                <h1 class="font-hud font-black text-2xl text-white uppercase tracking-wider">Bio-Analysis <span class="text-cyan-400">HUD v3.0</span></h1>
+            </div>
+        </div>
+
+        <div class="flex bg-slate-800 p-1 rounded border border-slate-600">
+            <button onclick="switchMode('chart')" id="btn-chart" class="px-6 py-1.5 rounded font-hud font-bold text-sm uppercase tracking-wide bg-cyan-600 text-white shadow-[0_0_15px_rgba(6,182,212,0.4)]">
+                📊 Data Stream
+            </button>
+            <button onclick="switchMode('tree')" id="btn-tree" class="px-6 py-1.5 rounded font-hud font-bold text-sm uppercase tracking-wide text-slate-400 hover:text-white">
+                🌲 Tech Tree
+            </button>
+        </div>
+    </header>
+
+    <!-- CONTENT GRID -->
+    <div class="flex-1 grid grid-cols-12 gap-4 p-4 overflow-hidden min-h-0 relative">
+        
+        <!-- LEFT: NAVIGATION -->
+        <div class="col-span-12 md:col-span-2 hud-panel overflow-y-auto custom-scroll">
+            <div class="p-4">
+                <div class="font-hud font-bold text-xs text-slate-500 uppercase tracking-widest mb-3 border-b border-slate-700 pb-1">Modules</div>
+                
+                <div onclick="loadModule('lft')" id="mod-lft" class="nav-btn active">
+                    <div class="btn-text font-hud font-bold text-lg uppercase">Liver Profile</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Enzymes & Proteins</div>
+                </div>
+                <div onclick="loadModule('fbc')" id="mod-fbc" class="nav-btn">
+                    <div class="btn-text font-hud font-bold text-lg uppercase">Hematology</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Cells & Platelets</div>
+                </div>
+                <div onclick="loadModule('coag')" id="mod-coag" class="nav-btn">
+                    <div class="btn-text font-hud font-bold text-lg uppercase">Coagulation</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Clotting Factors</div>
+                </div>
+                <div onclick="loadModule('rft')" id="mod-rft" class="nav-btn">
+                    <div class="btn-text font-hud font-bold text-lg uppercase">Renal Scan</div>
+                    <div class="text-[10px] text-slate-400 mt-0.5">Metabolic Waste</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CENTER: VISUALIZATION -->
+        <div class="col-span-12 md:col-span-6 hud-panel relative bg-slate-900/50">
+            
+            <!-- VIEW: CHARTS -->
+            <div id="view-chart" class="h-full w-full p-6 flex flex-col">
+                <div class="flex justify-between items-end mb-4">
+                    <h2 id="chart-header" class="font-hud font-black text-3xl text-white uppercase tracking-wide"></h2>
+                    <div class="flex gap-3 text-xs font-bold font-hud uppercase">
+                        <span class="flex items-center gap-1"><div class="w-2 h-2 bg-emerald-500 rounded-full"></div> Normal</span>
+                        <span class="flex items-center gap-1"><div class="w-2 h-2 bg-red-500 rounded-full"></div> Abnormal</span>
+                    </div>
+                </div>
+                <div class="flex-1 relative w-full min-h-0 border border-slate-700 bg-slate-900/80 p-4 rounded shadow-inner">
+                    <canvas id="mainChart"></canvas>
+                </div>
+            </div>
+
+            <!-- VIEW: TECH TREE (Revised Layout) -->
+            <div id="view-tree" class="hidden h-full w-full p-4 overflow-y-auto custom-scroll pb-32">
+                
+                <!-- ROW 1: ETIOLOGY & PATHOLOGY (Horizontal) -->
+                <div class="flex justify-center items-center gap-4 mb-8">
+                    <!-- Cause -->
+                    <div class="flex flex-col gap-2">
+                        <div onclick="showDetail(mapData.alcohol)" class="skill-node node-root w-32 text-sm">🥃 Alcohol (20y)</div>
+                        <div onclick="showDetail(mapData.hcv)" class="skill-node node-root w-32 text-sm">🦠 HCV (Chronic)</div>
+                    </div>
+                    
+                    <!-- Arrow -->
+                    <div class="text-2xl text-slate-600">➔</div>
+
+                    <!-- Core -->
+                    <div onclick="showDetail(mapData.cirrhosis)" class="skill-node node-pathology w-64 p-4">
+                        <div class="font-hud font-black text-2xl text-blue-400">CIRRHOSIS</div>
+                        <div class="text-[10px] font-bold text-blue-300 uppercase tracking-widest">Decompensated</div>
+                    </div>
+                </div>
+
+                <!-- Connector Line Spanning Width -->
+                <div class="w-full h-px bg-slate-700 mb-6 relative">
+                    <div class="absolute -top-1 left-1/2 w-2 h-2 bg-slate-500 rounded-full -translate-x-1/2"></div>
+                </div>
+
+                <!-- ROW 2: THE 3 PILLARS (Columns) -->
+                <div class="grid grid-cols-3 gap-3 w-full">
+                    
+                    <!-- COL 1: INJURY -->
+                    <div class="flex flex-col gap-3 p-2 border border-slate-800 bg-slate-900/40 rounded-lg">
+                        <div onclick="showDetail(mapData.injury)" class="skill-node node-mech-injury w-full font-bold text-fuchsia-300">
+                            1. INJURY
+                            <div class="text-[10px] opacity-70">Cell Death</div>
+                        </div>
+                        
+                        <!-- Children -->
+                        <div onclick="showDetail(labs.lft.items[4])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">AST 190</span>
+                            <div class="text-[9px] opacity-70">Mitochondrial</div>
+                        </div>
+                        <div onclick="showDetail(labs.lft.items[5])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">ALT 80</span>
+                            <div class="text-[9px] opacity-70">Cytosolic</div>
+                        </div>
+                        <div onclick="showDetail(labs.lft.items[7])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">GGT 250</span>
+                            <div class="text-[9px] opacity-70">Induced</div>
+                        </div>
+                    </div>
+
+                    <!-- COL 2: SYNTHESIS -->
+                    <div class="flex flex-col gap-3 p-2 border border-slate-800 bg-slate-900/40 rounded-lg">
+                        <div onclick="showDetail(mapData.synth)" class="skill-node node-mech-synth w-full font-bold text-orange-300">
+                            2. SYNTHESIS
+                            <div class="text-[10px] opacity-70">Failure</div>
+                        </div>
+
+                        <!-- Children -->
+                        <div onclick="showDetail(labs.lft.items[1])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">ALB 20</span>
+                            <div class="text-[9px] opacity-70">Edema Cause</div>
+                        </div>
+                        <div onclick="showDetail(labs.lft.items[0])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">PROT 52</span>
+                            <div class="text-[9px] opacity-70">Total Low</div>
+                        </div>
+                        <div onclick="showDetail(labs.lft.items[2])" class="skill-node node-lab-norm text-xs">
+                            <span class="font-mono font-bold text-emerald-400 text-sm">GLOB 32</span>
+                            <div class="text-[9px] opacity-70">Ratio Inverted</div>
+                        </div>
+                         <div onclick="showDetail(labs.coag.items[0])" class="skill-node node-lab-high text-xs border-orange-800/50">
+                            <span class="font-mono font-bold text-red-400 text-sm">PT 35s</span>
+                            <div class="text-[9px] opacity-70">Bleeding Risk</div>
+                        </div>
+                    </div>
+
+                    <!-- COL 3: EXCRETION -->
+                    <div class="flex flex-col gap-3 p-2 border border-slate-800 bg-slate-900/40 rounded-lg">
+                        <div onclick="showDetail(mapData.cholestasis)" class="skill-node node-mech-excrete w-full font-bold text-yellow-300">
+                            3. EXCRETION
+                            <div class="text-[10px] opacity-70">Blockage</div>
+                        </div>
+
+                        <!-- Children -->
+                        <div onclick="showDetail(labs.lft.items[3])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">BILI 170</span>
+                            <div class="text-[9px] opacity-70">Jaundice</div>
+                        </div>
+                        <div onclick="showDetail(labs.lft.items[6])" class="skill-node node-lab-high text-xs">
+                            <span class="font-mono font-bold text-red-400 text-sm">ALP 190</span>
+                            <div class="text-[9px] opacity-70">Duct Stress</div>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT: ANALYSIS LOG -->
+        <div class="col-span-12 md:col-span-4 hud-panel flex flex-col">
+            <div class="p-4 border-b border-slate-700 bg-slate-900/80">
+                <div class="flex items-center gap-2 mb-1">
+                    <div class="w-1.5 h-1.5 bg-cyan-500 animate-ping rounded-full"></div>
+                    <span class="font-hud font-bold text-[10px] text-cyan-500 tracking-widest">DECRYPTION LOG</span>
+                </div>
+                <h3 id="log-title" class="font-hud font-black text-2xl text-white uppercase truncate">Awaiting Input</h3>
+                <div id="log-subtitle" class="font-mono text-xs text-slate-400">Select data to analyze</div>
+            </div>
+
+            <div id="log-content" class="flex-1 p-6 overflow-y-auto custom-scroll">
+                <div class="h-full flex flex-col items-center justify-center text-slate-600 opacity-50">
+                    <div class="text-4xl mb-4">⌨️</div>
+                    <div class="font-hud text-lg uppercase tracking-widest">Select Target</div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- LOGIC -->
+    <script>
+        // --- DETAILED LAB DATA ---
+        const labs = {
+            lft: {
+                title: 'Liver Profile',
+                items: [
+                    { 
+                        name: 'Total Protein', val: 52, unit: 'g/L', range: '66-87', status: 'Low',
+                        mech: '<b>Global Reduction:</b> Reflects the severe drop in Albumin. While Globulins are often elevated in chronic disease, the massive loss of Albumin pulls the total protein down below normal levels.',
+                        impl: 'Indicates severe chronic liver disease.'
+                    },
+                    { 
+                        name: 'Albumin', val: 20, unit: 'g/L', range: '39.7-49.4', status: 'Critical',
+                        mech: '<b>Synthetic Failure:</b> The liver is the <i>exclusive</i> site of albumin synthesis. A level of 20g/L implies >70% loss of functional hepatocyte mass.<br><b>Oncotic Pressure:</b> Albumin holds water in blood vessels. When low, fluid leaks into the peritoneum (Ascites).',
+                        impl: 'Major cause of Ascites and Edema.'
+                    },
+                    { 
+                        name: 'Globulin', val: 32, unit: 'g/L', range: '27-39', status: 'Normal',
+                        mech: '<b>A/G Ratio Inversion:</b><br>Albumin (20) / Globulin (32) = <b>0.6</b> (Normal >1).<br>Globulins are antibodies. In cirrhosis, the liver cannot filter gut bacteria, leading to chronic immune stimulation and rising globulins (Polyclonal Gammopathy).',
+                        impl: 'Classic "Cirrhotic Pattern" (Low Albumin + Normal/High Globulin).'
+                    },
+                    { 
+                        name: 'Total Bilirubin', val: 170, unit: 'umol/L', range: '<24', status: 'Critical',
+                        mech: '<b>Excretion Block:</b> Fibrosis compresses bile ductules (Cholestasis). Bilirubin cannot exit to the gut, so it regurgitates into the blood.<br><b>Conjugation Defect:</b> Damaged cells also struggle to conjugate bilirubin.',
+                        impl: 'Toxic Jaundice (Kernicterus risk in infants, Itching in adults).'
+                    },
+                    { 
+                        name: 'AST', val: 190, unit: 'U/L', range: '10-50', status: 'High',
+                        mech: '<b>Mitochondrial Injury:</b> AST is found in mitochondria. Alcohol is a mitochondrial toxin.<br><b>B6 Depletion:</b> Alcoholics lack Pyridoxal-5-Phosphate (Vit B6) needed to synthesize ALT. Thus, AST rises much higher than ALT.',
+                        impl: 'AST > ALT Ratio (>2:1) is specific for Alcohol.'
+                    },
+                    { 
+                        name: 'ALT', val: 80, unit: 'U/L', range: '10-50', status: 'High',
+                        mech: '<b>Cytosolic Leak:</b> ALT leaks from damaged cell cytoplasm. The elevation is modest compared to viral hepatitis because of B6 deficiency.',
+                        impl: 'Active Inflammation.'
+                    },
+                    { 
+                        name: 'ALP', val: 190, unit: 'U/L', range: '40-129', status: 'High',
+                        mech: '<b>Bile Duct Stress:</b> Scar tissue squeezes bile ducts. This physical stress stimulates the ducts to produce more ALP.',
+                        impl: 'Confirms Cholestasis/Obstruction.'
+                    },
+                    { 
+                        name: 'GGT', val: 250, unit: 'U/L', range: '10-71', status: 'High',
+                        mech: '<b>Enzyme Induction:</b> Ethanol specifically stimulates liver microsomes to synthesize GGT. It is a "witness" to alcohol consumption.',
+                        impl: 'Confirms liver origin of ALP + Alcohol etiology.'
+                    }
+                ]
+            },
+            fbc: {
+                title: 'Hematology',
+                items: [
+                    { name: 'Hemoglobin', val: 8.2, unit: 'g/dL', range: '13-16.8', status: 'Low', mech: '1. Acute Bleed (Varices).<br>2. Marrow suppression (Alcohol).<br>3. Hemolysis (Spleen).', impl: 'Anemia / Hypoxia.' },
+                    { name: 'Platelets', val: 100, unit: 'x10^9/L', range: '169-372', status: 'Low', mech: '<b>Splenic Sequestration:</b> Portal HTN engorges spleen. It traps platelets.<br><b>Low TPO:</b> Liver makes less Thrombopoietin.', impl: 'Bleeding Diathesis.' },
+                    { name: 'WBC', val: 8.5, unit: 'x10^9/L', range: '4.6-9.7', status: 'Normal', mech: '<b>Clinical Note:</b> "Normal" WBC in cirrhosis is suspicious. Baseline is usually low due to spleen. Normal/High suggests infection (SBP).', impl: 'Check for Infection.' }
+                ]
+            },
+            coag: {
+                title: 'Coagulation',
+                items: [
+                    { name: 'PT', val: 35, unit: 'sec', range: '12.6-15.7', status: 'Critical', mech: '<b>Factor VII Failure:</b> Liver synthesizes factors II, VII, IX, X. Factor VII has shortest half-life (6h). PT prolongs early in failure.', impl: 'Acute Synthetic Failure.' },
+                    { name: 'APTT', val: 55, unit: 'sec', range: '30-45.8', status: 'High', mech: 'Intrinsic pathway factor deficiency.', impl: 'Severe Coagulopathy.' }
+                ]
+            },
+            rft: {
+                title: 'Renal Function',
+                items: [
+                    { name: 'Urea', val: 10.5, unit: 'mmol/L', range: '2.7-8.1', status: 'High', mech: '<b>GI Bleed Sign:</b> Blood protein in gut -> Digested by bacteria -> Ammonia -> Urea.<br>Kidneys are working (Normal Cr), so Urea must be pre-renal load.', impl: 'Confirms Upper GI Bleed.' },
+                    { name: 'Creatinine', val: 90, unit: 'umol/L', range: '62-106', status: 'Normal', mech: 'Glomerular filtration is intact.', impl: 'Kidneys are spared.' }
+                ]
+            }
+        };
+
+        const mapData = {
+            alcohol: { title: 'Alcohol Abuse', val: '20 Years', mech: 'Oxidative stress + Acetaldehyde toxicity.', impl: 'Primary Etiology.' },
+            hcv: { title: 'Hepatitis C', val: 'Chronic', mech: 'Viral inflammation accelerates fibrosis.', impl: 'Co-factor.' },
+            cirrhosis: { title: 'Cirrhosis', val: 'Decompensated', mech: 'Diffuse fibrosis + Regenerative nodules.', impl: 'End-Stage Liver Disease.' },
+            injury: { title: 'Hepatocyte Injury', val: 'Necrosis', mech: 'Direct cell death releases enzymes.', impl: 'Active Hepatitis.' },
+            synth: { title: 'Synthetic Failure', val: 'Loss of Function', mech: 'Liver factory shuts down. No proteins made.', impl: 'Decompensation.' },
+            cholestasis: { title: 'Cholestasis', val: 'Blockage', mech: 'Bile ducts compressed by scar tissue.', impl: 'Jaundice/Itching.' }
+        };
+
+        // --- APP LOGIC ---
+        let myChart = null;
+
+        function loadModule(key) {
+            switchMode('chart');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`mod-${key}`).classList.add('active');
+
+            const data = labs[key];
+            document.getElementById('chart-header').innerText = data.title;
+
+            // Chart
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            if(myChart) myChart.destroy();
+
+            const labels = data.items.map(i => i.name);
+            const values = data.items.map(i => i.val);
+            const colors = data.items.map(i => {
+                if(i.status === 'Critical') return '#ef4444';
+                if(i.status === 'High' || i.status === 'Low') return '#ef4444';
+                return '#10b981';
+            });
+
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: colors,
+                        borderColor: '#0f172a',
+                        borderWidth: 2,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: {color: '#334155'}, ticks: {color: '#94a3b8', font:{family:'Rajdhani', weight:'bold'}} },
+                        y: { grid: {display:false}, ticks: {color: '#e2e8f0', font:{size:12, family:'Rajdhani', weight:'bold'}} }
+                    },
+                    plugins: { legend: {display:false}, tooltip: {enabled:false} },
+                    onClick: (e, el) => { if(el.length) showDetail(data.items[el[0].index]); },
+                    onHover: (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; }
+                }
+            });
+
+            // Reset Log
+            document.getElementById('log-title').innerText = "Select Data";
+            document.getElementById('log-subtitle').innerText = "";
+            document.getElementById('log-content').innerHTML = `<div class="h-full flex flex-col items-center justify-center text-slate-600 opacity-50"><div class="text-6xl mb-4">⌨️</div><div class="font-hud text-xl uppercase tracking-widest">Select Target</div></div>`;
+        }
+
+        function showDetail(item) {
+            const name = item.name || item.title;
+            const val = item.val || item.value || '';
+            const unit = item.unit || '';
+            const status = item.status || '';
+
+            document.getElementById('log-title').innerText = name;
+            document.getElementById('log-subtitle').innerText = `${val} ${unit}`;
+
+            let statusBadge = '';
+            if(status) {
+                const color = (status === 'Critical' || status === 'High' || status === 'Low') ? 'text-red-400 border-red-500 bg-red-900/20' : 'text-emerald-400 border-emerald-500 bg-emerald-900/20';
+                statusBadge = `<div class="inline-block px-3 py-1 border rounded text-xs font-bold uppercase tracking-widest ${color} mb-4">${status}</div>`;
+            }
+
+            document.getElementById('log-content').innerHTML = `
+                <div class="animate-pulse-soft">
+                    ${statusBadge}
+                    <div class="mb-6">
+                        <h4 class="font-hud font-bold text-cyan-500 uppercase tracking-widest mb-2 text-xs">PATHOPHYSIOLOGY</h4>
+                        <p class="text-sm text-slate-200 leading-relaxed font-light">${item.mech}</p>
+                    </div>
+                    <div class="bg-slate-800 border-l-4 border-fuchsia-500 p-4 rounded-r">
+                        <h4 class="font-hud font-bold text-fuchsia-400 uppercase tracking-widest mb-1 text-xs">CLINICAL IMPLICATION</h4>
+                        <p class="font-bold text-white text-sm">${item.impl}</p>
+                    </div>
+                    ${item.range ? `<div class="mt-4 text-xs font-mono text-slate-500 border-t border-slate-700 pt-2">REF RANGE: ${item.range} ${unit}</div>` : ''}
+                </div>
+            `;
+        }
+
+        function switchMode(mode) {
+            document.getElementById('view-chart').classList.toggle('hidden', mode !== 'chart');
+            document.getElementById('view-tree').classList.toggle('hidden', mode !== 'tree');
+            
+            const btnChart = document.getElementById('btn-chart');
+            const btnTree = document.getElementById('btn-tree');
+            
+            if(mode === 'chart') {
+                btnChart.classList.replace('text-slate-400', 'bg-cyan-600');
+                btnChart.classList.add('text-white', 'shadow-[0_0_15px_rgba(6,182,212,0.4)]');
+                btnTree.classList.remove('bg-cyan-600', 'text-white', 'shadow-[0_0_15px_rgba(6,182,212,0.4)]');
+                btnTree.classList.add('text-slate-400');
+            } else {
+                btnTree.classList.replace('text-slate-400', 'bg-cyan-600');
+                btnTree.classList.add('text-white', 'shadow-[0_0_15px_rgba(6,182,212,0.4)]');
+                btnChart.classList.remove('bg-cyan-600', 'text-white', 'shadow-[0_0_15px_rgba(6,182,212,0.4)]');
+                btnChart.classList.add('text-slate-400');
+            }
+        }
+
+        window.onload = () => loadModule('lft');
+    </script>
+</body>
+</html>
